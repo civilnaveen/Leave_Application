@@ -1,0 +1,480 @@
+<!--
+Leave Application Prototype - Single HTML File
+- Client-side prototype using localStorage for auth and data (for demo only)
+- Roles: employee, project, projectIncharge, hod
+- Workflow: Employee -> Project Incharge -> HOD
+- Features: Register, Login, Leave form, Approve/Reject, PDF download (jsPDF)
+- Validation: required fields, endDate >= startDate, max 30 days
+
+NOTE: This is a front-end prototype. Replace localStorage calls with server API calls
+when moving to production.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Leave Application Prototype</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    :root{--max-width:900px;--accent:#2a7ae2;--muted:#666}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;background:#f6f8fb;color:#122}
+    .container{max-width:var(--max-width);margin:28px auto;padding:20px;background:#fff;border-radius:10px;box-shadow:0 6px 20px rgba(16,24,40,.08)}
+    header{display:flex;align-items:center;justify-content:space-between}
+    h1{margin:0;font-size:20px}
+    nav button{margin-left:8px}
+    .hidden{display:none}
+    form{display:grid;gap:10px}
+    label{font-size:13px;color:var(--muted)}
+    input,select,textarea{padding:8px;border:1px solid #e3e7ee;border-radius:6px;font-size:14px}
+    .grid{display:grid;gap:12px}
+    .grid.cols-2{grid-template-columns:1fr 1fr}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;border-bottom:1px solid #eef2f6;font-size:14px}
+    .btn{padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+    .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+    .status{padding:6px 8px;border-radius:6px;font-weight:600;font-size:13px}
+    .status.pending{background:#fff9e6;color:#8a6b00}
+    .status.approved{background:#e6fff0;color:#0f8a3c}
+    .status.rejected{background:#fff0f2;color:#8a1730}
+    .note{font-size:13px;color:var(--muted)}
+    .top-actions{display:flex;gap:8px;align-items:center}
+    .small{font-size:13px;padding:6px 8px}
+    footer{margin-top:12px;font-size:13px;color:var(--muted)}
+    @media (max-width:640px){.grid.cols-2{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Leave Application Prototype</h1>
+      <div class="top-actions">
+        <div id="whoami" class="note">Not logged in</div>
+        <nav>
+          <button id="nav-register" class="btn ghost">Register</button>
+          <button id="nav-login" class="btn">Login</button>
+          <button id="btn-logout" class="btn hidden">Logout</button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Register View -->
+    <section id="view-register" class="hidden">
+      <h2>Register</h2>
+      <form id="form-register">
+        <div class="grid cols-2">
+          <div>
+            <label for="reg-name">Full name</label>
+            <input id="reg-name" required />
+          </div>
+          <div>
+            <label for="reg-email">Email</label>
+            <input id="reg-email" type="email" required />
+          </div>
+        </div>
+        <div class="grid cols-2">
+          <div>
+            <label for="reg-empid">Employee ID</label>
+            <input id="reg-empid" required />
+          </div>
+          <div>
+            <label for="reg-role">Role</label>
+            <select id="reg-role">
+              <option value="employee">Employee</option>
+              <option value="projectIncharge">Project Incharge</option>
+              <option value="hod">HOD</option>
+            </select>
+            <div class="note">(In production, restrict who can create projectIncharge or HOD)</div>
+          </div>
+        </div>
+        <div class="grid cols-2">
+          <div>
+            <label for="reg-project">Project (optional)</label>
+            <input id="reg-project" placeholder="Project code (for project incharge)" />
+          </div>
+          <div>
+            <label for="reg-pass">Password</label>
+            <input id="reg-pass" type="password" required />
+          </div>
+        </div>
+        <div>
+          <button class="btn" type="submit">Create account</button>
+        </div>
+        <div id="reg-msg" class="note"></div>
+      </form>
+    </section>
+
+    <!-- Login View -->
+    <section id="view-login" class="hidden">
+      <h2>Login</h2>
+      <form id="form-login">
+        <label for="login-email">Email</label>
+        <input id="login-email" type="email" required />
+        <label for="login-pass">Password</label>
+        <input id="login-pass" type="password" required />
+        <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+          <button class="btn" type="submit">Login</button>
+          <button id="btn-demo" class="btn ghost" type="button">Load demo data</button>
+        </div>
+        <div id="login-msg" class="note"></div>
+      </form>
+    </section>
+
+    <!-- Employee Dashboard -->
+    <section id="view-employee" class="hidden">
+      <h2>Employee Dashboard</h2>
+      <div class="grid cols-2">
+        <div>
+          <h3>Apply for Leave</h3>
+          <form id="form-leave">
+            <label for="lv-type">Leave type</label>
+            <select id="lv-type" required>
+              <option value="Casual">Casual</option>
+              <option value="Sick">Sick</option>
+              <option value="Earned">Earned</option>
+              <option value="Other">Other</option>
+            </select>
+            <div class="grid cols-2">
+              <div>
+                <label for="lv-start">Start date</label>
+                <input id="lv-start" type="date" required />
+              </div>
+              <div>
+                <label for="lv-end">End date</label>
+                <input id="lv-end" type="date" required />
+              </div>
+            </div>
+            <label for="lv-reason">Reason</label>
+            <textarea id="lv-reason" rows="3" required></textarea>
+            <label for="lv-project">Project (code)</label>
+            <input id="lv-project" placeholder="Optional" />
+            <div style="margin-top:8px">
+              <button class="btn" type="submit">Submit Leave</button>
+            </div>
+            <div id="leave-msg" class="note"></div>
+          </form>
+        </div>
+        <div>
+          <h3>My Requests</h3>
+          <div id="employee-requests"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Project Incharge Dashboard -->
+    <section id="view-project" class="hidden">
+      <h2>Project Incharge Dashboard</h2>
+      <div class="note">You will only see requests assigned to your project.</div>
+      <div id="project-requests"></div>
+    </section>
+
+    <!-- HOD Dashboard -->
+    <section id="view-hod" class="hidden">
+      <h2>HOD Dashboard</h2>
+      <div id="hod-requests"></div>
+    </section>
+
+    <footer>
+      This is a front-end prototype. Replace client-side storage with an API and real auth for production.
+    </footer>
+  </div>
+
+  <script>
+    // ---------- Simple client-side DB using localStorage ----------
+    const DB = {
+      get users(){
+        return JSON.parse(localStorage.getItem('la_users')||'[]');
+      },
+      set users(v){ localStorage.setItem('la_users', JSON.stringify(v)); },
+      get leaves(){
+        return JSON.parse(localStorage.getItem('la_leaves')||'[]');
+      },
+      set leaves(v){ localStorage.setItem('la_leaves', JSON.stringify(v)); }
+    };
+
+    // Current session
+    let currentUser = JSON.parse(sessionStorage.getItem('la_session')||'null');
+
+    // ---------- DOM refs ----------
+    const viewRegister = document.getElementById('view-register');
+    const viewLogin = document.getElementById('view-login');
+    const viewEmployee = document.getElementById('view-employee');
+    const viewProject = document.getElementById('view-project');
+    const viewHod = document.getElementById('view-hod');
+    const whoami = document.getElementById('whoami');
+    const btnLogout = document.getElementById('btn-logout');
+
+    // ---------- Nav buttons ----------
+    document.getElementById('nav-register').onclick = ()=>show('register');
+    document.getElementById('nav-login').onclick = ()=>show('login');
+    btnLogout.onclick = logout;
+
+    // ---------- Forms ----------
+    document.getElementById('form-register').onsubmit = handleRegister;
+    document.getElementById('form-login').onsubmit = handleLogin;
+    document.getElementById('form-leave').onsubmit = handleSubmitLeave;
+    document.getElementById('btn-demo').onclick = loadDemoData;
+
+    // ---------- UI helpers ----------
+    function show(view){
+      // Hide all
+      [viewRegister, viewLogin, viewEmployee, viewProject, viewHod].forEach(v=>v.classList.add('hidden'));
+      // Show requested
+      if(view==='register') viewRegister.classList.remove('hidden');
+      if(view==='login') viewLogin.classList.remove('hidden');
+      if(view==='employee') viewEmployee.classList.remove('hidden');
+      if(view==='project') viewProject.classList.remove('hidden');
+      if(view==='hod') viewHod.classList.remove('hidden');
+    }
+
+    function refreshNav(){
+      if(currentUser){
+        document.getElementById('nav-register').classList.add('hidden');
+        document.getElementById('nav-login').classList.add('hidden');
+        btnLogout.classList.remove('hidden');
+        whoami.textContent = `${currentUser.name} — ${currentUser.role}${currentUser.project?(' — '+currentUser.project):''}`;
+      } else {
+        document.getElementById('nav-register').classList.remove('hidden');
+        document.getElementById('nav-login').classList.remove('hidden');
+        btnLogout.classList.add('hidden');
+        whoami.textContent = 'Not logged in';
+      }
+    }
+
+    // ---------- Auth handlers ----------
+    function handleRegister(e){
+      e.preventDefault();
+      const name = document.getElementById('reg-name').value.trim();
+      const email = document.getElementById('reg-email').value.trim().toLowerCase();
+      const empid = document.getElementById('reg-empid').value.trim();
+      const role = document.getElementById('reg-role').value;
+      const project = document.getElementById('reg-project').value.trim() || null;
+      const pass = document.getElementById('reg-pass').value;
+      const msg = document.getElementById('reg-msg');
+      msg.textContent = '';
+      if(DB.users.find(u=>u.email===email)) { msg.textContent='Email already registered.'; return; }
+      const id = 'u'+Date.now();
+      DB.users = [...DB.users, {id,name,email,empid,role,project,password:pass}];
+      msg.textContent = 'Account created. You can now login.';
+      document.getElementById('form-register').reset();
+    }
+
+    function handleLogin(e){
+      e.preventDefault();
+      const email = document.getElementById('login-email').value.trim().toLowerCase();
+      const pass = document.getElementById('login-pass').value;
+      const msg = document.getElementById('login-msg');
+      msg.textContent='';
+      const user = DB.users.find(u=>u.email===email && u.password===pass);
+      if(!user){ msg.textContent='Invalid credentials.'; return; }
+      currentUser = {...user};
+      sessionStorage.setItem('la_session', JSON.stringify(currentUser));
+      msg.textContent='Logged in.';
+      refreshNav();
+      routeAfterLogin();
+    }
+
+    function logout(){
+      currentUser = null; sessionStorage.removeItem('la_session'); refreshNav(); show('login');
+    }
+
+    function routeAfterLogin(){
+      if(!currentUser) return show('login');
+      if(currentUser.role==='employee') return show('employee');
+      if(currentUser.role==='projectIncharge') return show('project');
+      if(currentUser.role==='hod') return show('hod');
+      show('login');
+    }
+
+    // ---------- Leave logic ----------
+    function handleSubmitLeave(e){
+      e.preventDefault();
+      if(!currentUser) return alert('Login first');
+      const type = document.getElementById('lv-type').value;
+      const start = document.getElementById('lv-start').value;
+      const end = document.getElementById('lv-end').value;
+      const reason = document.getElementById('lv-reason').value.trim();
+      const project = document.getElementById('lv-project').value.trim() || null;
+      const msg = document.getElementById('leave-msg'); msg.textContent='';
+
+      if(!start||!end){ msg.textContent='Please provide start and end dates.'; return; }
+      const startD = new Date(start), endD = new Date(end);
+      if(endD < startD){ msg.textContent='End date must be on or after start date.'; return; }
+      const days = Math.floor((endD - startD)/(1000*60*60*24)) + 1;
+      if(days>30){ msg.textContent='Max leave duration is 30 days.'; return; }
+
+      const leave = {
+        id: 'L'+Date.now(),
+        userId: currentUser.id,
+        userName: currentUser.name,
+        type, start, end, days, reason, project,
+        status: 'Pending_Project',
+        createdAt: new Date().toISOString(),
+        history: []
+      };
+      DB.leaves = [leave, ...DB.leaves];
+      msg.textContent = 'Leave submitted and sent to Project Incharge.';
+      document.getElementById('form-leave').reset();
+      renderAll();
+    }
+
+    // ---------- Rendering ----------
+    function renderAll(){
+      renderEmployeeRequests();
+      renderProjectRequests();
+      renderHodRequests();
+    }
+
+    function renderEmployeeRequests(){
+      const container = document.getElementById('employee-requests');
+      const myLeaves = DB.leaves.filter(l=>l.userId===currentUser?.id);
+      if(!currentUser){ container.innerHTML='<div class="note">Login to see your requests.</div>'; return; }
+      if(myLeaves.length===0) { container.innerHTML='<div class="note">No requests yet.</div>'; return; }
+      const rows = myLeaves.map(renderLeaveRowForEmployee).join('');
+      container.innerHTML = `<table><thead><tr><th>Type</th><th>Period</th><th>Days</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table>`;
+      // attach event listeners for buttons
+      document.querySelectorAll('[data-download]').forEach(b=>b.onclick = ()=>downloadPDF(b.dataset.leaveid));
+    }
+
+    function renderLeaveRowForEmployee(l){
+      return `<tr>
+        <td>${escapeHtml(l.type)}<div class="note">${escapeHtml(l.reason)}</div></td>
+        <td>${l.start} → ${l.end}</td>
+        <td>${l.days}</td>
+        <td>${renderStatus(l.status)}</td>
+        <td>
+          <button class="small" data-download data-leaveid="${l.id}">Download PDF</button>
+        </td>
+      </tr>`;
+    }
+
+    function renderProjectRequests(){
+      const container = document.getElementById('project-requests');
+      if(!currentUser || currentUser.role!=='projectIncharge') { container.innerHTML='<div class="note">Login as Project Incharge to see requests.</div>'; return; }
+      const project = currentUser.project;
+      const rows = DB.leaves.filter(l=> (l.project===project) && (l.status==='Pending_Project')).map(renderRowForApprover).join('');
+      container.innerHTML = rows ? `<table><thead><tr><th>Employee</th><th>Type & Reason</th><th>Dates</th><th>Days</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="note">No pending requests for your project.</div>';
+      document.querySelectorAll('[data-approve]').forEach(b=>b.onclick = ()=>handleApprove(b.dataset.leaveid, 'projectIncharge'));
+      document.querySelectorAll('[data-reject]').forEach(b=>b.onclick = ()=>handleReject(b.dataset.leaveid, 'projectIncharge'));
+      document.querySelectorAll('[data-download]').forEach(b=>b.onclick = ()=>downloadPDF(b.dataset.leaveid));
+    }
+
+    function renderHodRequests(){
+      const container = document.getElementById('hod-requests');
+      if(!currentUser || currentUser.role!=='hod'){ container.innerHTML='<div class="note">Login as HOD to see requests.</div>'; return; }
+      const rows = DB.leaves.filter(l=> l.status==='Pending_HOD').map(renderRowForApprover).join('');
+      container.innerHTML = rows ? `<table><thead><tr><th>Employee</th><th>Type & Reason</th><th>Dates</th><th>Days</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="note">No pending requests for HOD.</div>';
+      document.querySelectorAll('[data-approve]').forEach(b=>b.onclick = ()=>handleApprove(b.dataset.leaveid, 'hod'));
+      document.querySelectorAll('[data-reject]').forEach(b=>b.onclick = ()=>handleReject(b.dataset.leaveid, 'hod'));
+      document.querySelectorAll('[data-download]').forEach(b=>b.onclick = ()=>downloadPDF(b.dataset.leaveid));
+    }
+
+    function renderRowForApprover(l){
+      return `<tr>
+        <td>${escapeHtml(l.userName)}</td>
+        <td>${escapeHtml(l.type)}<div class="note">${escapeHtml(l.reason)}</div></td>
+        <td>${l.start} → ${l.end}${l.project?('<div class="note">Project: '+escapeHtml(l.project)+'</div>'):''}</td>
+        <td>${l.days}</td>
+        <td>
+          <button class="small" data-approve data-leaveid="${l.id}">Approve</button>
+          <button class="small" data-reject data-leaveid="${l.id}">Reject</button>
+          <button class="small" data-download data-leaveid="${l.id}">PDF</button>
+        </td>
+      </tr>`;
+    }
+
+    function renderStatus(s){
+      if(s==='Pending_Project') return '<span class="status pending">Pending (Project Incharge)</span>';
+      if(s==='Pending_HOD') return '<span class="status pending">Pending (HOD)</span>';
+      if(s==='Approved') return '<span class="status approved">Approved</span>';
+      if(s==='Rejected') return '<span class="status rejected">Rejected</span>';
+      return `<span class="status">${escapeHtml(s)}</span>`;
+    }
+
+    // ---------- Approve / Reject ----------
+    function handleApprove(leaveId, approverRole){
+      const comment = prompt('Optional comment for approval:') || '';
+      const l = DB.leaves.find(x=>x.id===leaveId);
+      if(!l) return alert('Leave not found');
+      const ts = new Date().toISOString();
+      if(approverRole==='projectIncharge' && currentUser.role==='projectIncharge'){
+        l.history.push({action:'approved', by:currentUser.id, role:'projectIncharge', at:ts, comment});
+        l.status = 'Pending_HOD';
+        l.projectIncharge = {id:currentUser.id, name:currentUser.name, at:ts, comment};
+        alert('Approved. Now pending HOD.');
+      } else if(approverRole==='hod' && currentUser.role==='hod'){
+        l.history.push({action:'approved', by:currentUser.id, role:'hod', at:ts, comment});
+        l.status = 'Approved';
+        l.hod = {id:currentUser.id, name:currentUser.name, at:ts, comment};
+        alert('Approved. Process complete.');
+      } else {
+        return alert('You are not authorized to perform this action.');
+      }
+      DB.leaves = DB.leaves.map(x=> x.id===l.id ? l : x);
+      renderAll();
+    }
+
+    function handleReject(leaveId, approverRole){
+      const comment = prompt('Reason for rejection:') || '';
+      if(!confirm('Confirm rejection?')) return;
+      const l = DB.leaves.find(x=>x.id===leaveId);
+      if(!l) return alert('Leave not found');
+      const ts = new Date().toISOString();
+      l.history.push({action:'rejected', by:currentUser.id, role:approverRole, at:ts, comment});
+      l.status = 'Rejected';
+      DB.leaves = DB.leaves.map(x=> x.id===l.id ? l : x);
+      alert('Rejected. Employee notified (simulated).');
+      renderAll();
+    }
+
+    // ---------- PDF Generation (jsPDF) ----------
+    async function downloadPDF(leaveId){
+      const l = DB.leaves.find(x=>x.id===leaveId);
+      if(!l) return alert('Leave not found');
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      doc.setFontSize(16); doc.text('Leave Application', 14, 20);
+      doc.setFontSize(11);
+      doc.text(`Employee: ${l.userName} (${l.userId})`, 14, 34);
+      doc.text(`Type: ${l.type}   Period: ${l.start} to ${l.end}   Days: ${l.days}`, 14, 44);
+      if(l.project) doc.text(`Project: ${l.project}`, 14, 52);
+      doc.text('Reason:', 14, 64);
+      const split = doc.splitTextToSize(l.reason, 180);
+      doc.text(split, 14, 70);
+      doc.text(`Status: ${l.status}`, 14, 110);
+      if(l.projectIncharge) doc.text(`Project Incharge: ${l.projectIncharge.name} (${l.projectIncharge.at})`, 14, 120);
+      if(l.hod) doc.text(`HOD: ${l.hod.name} (${l.hod.at})`, 14, 128);
+      doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 146);
+      doc.save(`leave_${l.id}.pdf`);
+    }
+
+    // ---------- Demo data ----------
+    function loadDemoData(){
+      if(DB.users.length>0 || DB.leaves.length>0) { if(!confirm('This will add demo accounts. Continue?')) return; }
+      const u1 = {id:'u1', name:'Alice Employee', email:'alice@example.com', empid:'E101', role:'employee', project:'P1', password:'pass'};
+      const u2 = {id:'u2', name:'Bob PIC', email:'bob.pic@example.com', empid:'P001', role:'projectIncharge', project:'P1', password:'pass'};
+      const u3 = {id:'u3', name:'Charlie HOD', email:'charlie.hod@example.com', empid:'H01', role:'hod', project:null, password:'pass'};
+      DB.users = [u1,u2,u3, ...DB.users];
+      DB.leaves = [{id:'L1001', userId:'u1', userName:'Alice Employee', type:'Sick', start:'2025-11-25', end:'2025-11-26', days:2, reason:'Fever', project:'P1', status:'Pending_Project', createdAt:new Date().toISOString(), history:[]} , ...DB.leaves];
+      alert('Demo data loaded. Login with alice@example.com / pass or bob.pic@example.com / pass or charlie.hod@example.com / pass');
+    }
+
+    // ---------- Utility ----------
+    function escapeHtml(s){
+      if(!s) return '';
+      return (''+s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;" }[c]));
+    }
+
+    // ---------- Init ----------
+    (function init(){
+      refreshNav();
+      if(currentUser){ routeAfterLogin(); renderAll(); }
+      else show('login');
+    })();
+
+    // Re-render on storage changes (helpful when testing in multiple tabs)
+    window.addEventListener('storage', ()=>{ renderAll(); refreshNav(); });
+  </script>
+</body>
+</html>
